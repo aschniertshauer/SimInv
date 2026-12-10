@@ -1,0 +1,327 @@
+---
+title: "Safety Stock"
+author: Alexander Schniertshauer
+date: last-modified
+toc: true
+format:
+  html:
+    theme: flatly
+---
+
+## Cycle Service Level vs Fill Rates
+
+Before we deal with the various methods to calculate safety stock, some words in advance to clarify service levels and fill rates.
+
+"Service level" generally is a family of measures, and fill rate is one of them. When people contrast the two, "service level" usually means the **cycle service level.**
+
+**Cycle service level** (also called α service level) is the probability that a replenishment cycle ends without any stockout. It counts each cycle as a yes or no: did we run out at all? It ignores how much was short.
+
+**Fill rate** (also called β service level) is the share of demand delivered straight from stock. It measures quantity: of everything customers ordered, how much did we ship immediately?
+
+**Example 1: a fast mover.** Over 10 cycles you run out twice, and those shortages add up to 5 units out of 1,000 demanded.
+
+-   Cycle service level = 8/10 = 80%
+
+-   Fill rate = 995/1,000 = 99.5%
+
+The stockouts happened, but they were tiny.
+
+**Example 2: an intermittent item.** Over 10 cycles, demand occurs in only 2. One of those orders is filled and the other is missed entirely.
+
+-   Cycle service level = 9/10 = *90%*, because the 8 empty cycles count as successes
+
+-   Fill rate = *50%*
+
+This is the trap from the safety stock discussion. With sporadic demand, the cycle service level looks good mostly because nothing happens in most cycles.
+
+Other **key differences**:
+
+-   **What the customer feels:** fill rate is much closer to the customer's experience. The cycle service level is an internal, statistical measure.
+
+    Calculation: the cycle service level follows directly from the z-factor (z = 1.645 gives 95%). Fill rate needs the expected shortage per cycle, computed with the loss function, and it also depends on the order quantity Q:
+
+    Fill rate = 1 − E\[shortage per cycle\] / Q
+
+    Larger orders mean fewer cycles that can run short, so the same safety stock gives a higher fill rate.
+
+    Typical use: the cycle service level is the default in most ERP safety stock settings. Fill rate is the more common KPI in contracts and customer reporting.
+
+**Related measures** you may come across:
+
+-   **Order fill rate:** the share of orders shipped complete.
+
+-   **Line fill rate:** the share of order lines filled.
+
+-   **γ service level:** a time-weighted measure of backorders, which accounts for how long the shortages last.
+
+When someone quotes a "95% service level", it's worth asking which of these they mean, because the same number can mean very different things.
+
+## The Basics - Standard Formula
+
+The standard safety stock formula works well for smooth demand. It fails in a predictable way when demand is intermittent, meaning many periods with zero demand and occasional orders of varying size.
+
+The textbook version of the formula is:
+
+**SS = z × σ_d × √L**
+
+(or the extended version that adds lead-time variability: z × √(L·σ_d² + d̄²·σ_L²))
+
+**Why do we use σ_d × √L in the formula?**
+
+Because demand fluctuations from different periods **partly cancel each other out**. The uncertainty over several periods grows more slowly than the number of periods.
+
+**The intuition**
+
+Say σ = 3 units per month and the lead time is 4 months. If every month were 3 units above average, you'd be 12 units over in total. But that rarely happens: a high month is often followed by a low one, and they offset each other. Over 4 months, the typical total deviation is smaller than 4 × 3.
+
+**The maths**
+
+Demand over the lead time is the sum of L monthly demands. If those months are **independent** of each other, then:
+
+-   **Variances add up:** variance over L months = L × σ²
+
+-   **The standard deviation is the square root of the variance:** √(L × σ²) = σ × √L
+
+Standard deviations don't add up, variances do. That's where the root comes from.
+
+In numbers (pump seal, σ = 2.84 per month)
+
+| Lead time | Without the root (σ × L) | With the root (σ × √L) |
+|-----------|--------------------------|------------------------|
+| 1 month   | 2.84                     | 2.84                   |
+| 4 months  | 11.36                    | 5.68                   |
+| 9 months  | 25.56                    | 8.52                   |
+
+So quadrupling the lead time only doubles the uncertainty, and the safety stock with it.
+
+**When the root stops being reliable**
+
+-   **Demand isn't independent.** If a high month tends to be followed by another high month (projects, maintenance cycles, clustered orders), the fluctuations don't cancel. √L then **understates** the risk. This happens often with lumpy demand.
+
+-   **The time units don't match.** σ and L must use the same unit. A weekly σ needs L in weeks.
+
+-   **The lead time itself varies.** √L assumes a fixed lead time. If deliveries are unreliable, use the extended formula that adds lead-time variability: SS = z × √(L × σ² + mean demand² × σ_L²).
+
+-   **Forecast errors measured at the wrong horizon.** If you measure the error directly over the whole lead time (e.g. a 3-month-ahead error for a 3-month lead time), you don't need √L at all. That's often more accurate, because it captures any correlation automatically.
+
+### Advantages of the approach/formula
+
+-   **Simple and transparent.** Anyone can calculate it, explain it and audit it, and planners and management can follow the logic.
+
+-   **Built into every ERP/APS system.** SAP, Oracle and Dynamics all offer it out of the box, so there's no extra tooling or modelling skill needed.
+
+-   **Needs little data.** A mean and a standard deviation are enough, even for SKUs with a short history.
+
+-   **Consistent across the portfolio.** One method for all items makes governance, reporting and service-level policies easy to manage.
+
+-   **Good enough when lead-time demand adds up to something smooth.** If the lead time is long compared with the gap between demands, the many small periods add up to something closer to a normal distribution, and the formula can be acceptable.
+
+### Pitfalls with intermittent demand
+
+**1. The normal distribution assumption breaks down.** Intermittent demand is discrete, skewed to the right, never negative and heavily concentrated at zero. The z-factor assumes a symmetric bell curve, so the service level you set is not the one you get.
+
+**2. Service levels behave like a step function.** A simple example: demand is 0 in 80% of periods and 10 units in 20%. The mean is 2 and σ is 4, with L = 1.
+
+-   At a 95% target: SS = 1.645 × 4 ≈ 6.6, so the reorder point is ≈ 8.6. That doesn't cover a demand of 10, so the real service level is 80%, not 95%.
+
+-   At a 99% target: SS = 2.33 × 4 ≈ 9.3, so the reorder point is ≈ 11.3. That covers everything, so the real service level is 100%.
+
+You either undershoot or overshoot, and the formula gives no warning of either.
+
+**3. Cycle service level vs. fill rate gets confusing.** With many zero-demand cycles, the cycle service level (the probability of no stockout in a cycle) looks good almost automatically, even when the fill rate (the share of demand served) is poor. The formula targets cycle service level, while customers experience fill rate.
+
+**4. σ is unstable and hard to interpret.** A few large orders dominate the standard deviation. A single spike in the history can inflate the safety stock for months, and a quiet stretch can collapse it.
+
+**5. The mean forecast is biased.** If σ and d̄ come from exponential smoothing, the forecast drops after each zero period and peaks right after a demand. Croston's method fixes part of this, but it is itself biased upward. The Syntetos-Boylan Approximation (SBA) or TSB correct for that.
+
+**6. The √L scaling assumes independence and constant variance.** Lumpy demand often comes in clusters or follows project or maintenance cycles, so the square-root rule misstates the variability over the lead time.
+
+**7. Demand size and timing get mixed together.** A single σ can't tell you whether the uncertainty comes from *when* orders arrive or *how big* they are. The two call for different buffers.
+
+**8. Results are skewed in both directions.** Slow movers with occasional big orders get too little stock. Low-value items with tiny sporadic demand often get too much because σ is large relative to the mean. On a large spare-parts or long-tail range, this adds up to a lot of tied-up capital with poor service at the same time.
+
+### What tends to work better
+
+-   **Classify first.** The Syntetos-Boylan scheme uses ADI (average demand interval) and CV² (squared coefficient of variation of demand size). With ADI \> 1.32 and/or CV² \> 0.49, demand counts as intermittent, lumpy or erratic, and the standard formula needs replacing or at least checking.
+
+-   **Use better forecasts:** Croston, SBA or TSB (TSB handles obsolescence well).
+
+-   **Use discrete or compound distributions:** Poisson for very slow movers, negative binomial or compound Poisson (e.g. Poisson-gamma) for lumpy demand. Then set the reorder point from the percentile of that distribution instead of using z·σ.
+
+-   **Bootstrap lead-time demand** (Willemain's method) from the empirical history when no parametric distribution fits.
+
+-   **Size stock to fill rate** (the expected shortage per cycle) instead of cycle service level.
+
+-   **Use simulation** for critical or expensive items to check the policy before you commit to it.
+
+-   **Use judgement and business rules** for very sparse items: holding at least one unit for critical spares, or a make-to-order policy where possible.
+
+In short, the standard formula is a reasonable starting point for fast, smooth movers. For intermittent items it mostly gives a sense of precision it doesn't have, so it's worth checking what service level you actually achieve against the target before relying on it.
+
+## Demand Variability vs. Forecast Error (MAE) - The Ingredients
+
+The difference is what you are buffering against. Demand variability measures how much demand fluctuates. Forecast error, measured here by MAE, measures how much demand differs from what you planned. Safety stock exists to cover the second, so forecast error is the conceptually correct input whenever you replenish against a forecast.
+
+### Demand variability (σ of demand)
+
+-   σ_d is the standard deviation of historical demand around its own average.
+
+-   It assumes your "forecast" is simply the long-run average.
+
+**SS = z × σ_d × √L**
+
+### Forecast error (MAE, also called MAD)
+
+-   MAE is the average absolute difference between forecast and actual demand.
+
+-   It is converted to a standard deviation with σ_e ≈ 1.25 × MAE. The factor 1.25 (√(π/2)) only holds if the errors are normally distributed.
+
+**SS = z × 1.25 × MAE × √L**
+
+### Why it matters
+
+-   **Predictable patterns.** For an item with strong seasonality or a trend, σ_d is large because demand moves a lot. If your forecast captures that movement, the forecast error is small. Using σ_d means buffering against variation you already planned for, which overstocks the item.
+
+-   **Poor forecasts.** If the forecast is worse than just using the average, MAE exceeds σ_d. In that case demand variability understates the real risk.
+
+-   **The forecasting link.** With forecast error, better forecasting lowers safety stock directly. With σ_d, forecast improvements have no effect on inventory.
+
+### Pitfalls of the MAE approach
+
+-   **The 1.25 factor assumes normal errors.** This breaks down for intermittent demand.
+
+-   **For intermittent demand, MAE rewards forecasting zero.** MAE is minimised by the median, and the median of a mostly-zero series is 0. A forecast of zero can look "accurate" while causing stockouts every time demand occurs. RMSE, or measures scaled against the mean, are safer here.
+
+-   **MAE ignores bias.** A forecast that is consistently 20% too low can have the same MAE as an unbiased one. Track bias separately and correct the forecast, or add it to the buffer.
+
+-   **The error must match the right horizon.** It should be measured at the lag that matches the lead time, e.g. a 1-month-ahead error for a 1-month lead time. Using a 1-period-ahead error with √L scaling assumes errors are independent from period to period, which they often are not.
+
+-   **More data and process are needed.** You need a stored forecast history and a reasonably stable forecast. After a model change, the old errors no longer apply.
+
+### Pitfalls of the demand variability approach
+
+-   **It buffers against predictable movement** (seasonality, trend, promotions) and inflates stock.
+
+-   **It ignores forecast quality completely.**
+
+-   **Outliers have a big effect.** σ squares the deviations, so a single spike moves it more than it moves MAE.
+
+### Rule of thumb
+
+-   **Items forecast with seasonality, trend or promotions:** use forecast error, ideally RMSE directly or the MAE × 1.25 conversion, measured at the lead-time lag.
+
+-   **Stable items with no real forecast** (planned to the average): the two approaches give about the same result, so σ_d is fine.
+
+-   **Intermittent items:** neither works well. Base the buffer on the lead-time demand distribution (Poisson, negative binomial or bootstrapping).
+
+### An Example
+
+Spare parts are a typical case of intermittent demand. Here's a pump seal over 12 months:
+
+![](images/paste-1.png)
+
+In 9 of the 12 months, nobody ordered the pump seal. When orders did come, they were for 6, 2 and 9 units.
+
+**Classifying it**
+
+-   **ADI** (average gap between demands) = 12 months ÷ 3 demands = **4.0**
+-   **CV²** (variability of the order sizes 6, 2 and 9) ≈ **0.26**
+
+ADI is above 1.32 and CV² is below 0.49, so the Syntetos-Boylan scheme classes it as **intermittent**. Orders are rare, but their sizes are fairly stable. If the sizes varied much more (say 1, 15 and 3), it would count as **lumpy**.
+
+**Applying the standard formula**
+
+With a 1-month lead time and a 95% target:
+
+-   Mean demand = 17 ÷ 12 ≈ **1.4 units/month**
+-   σ ≈ **2.8**
+-   Safety stock = 1.645 × 2.8 ≈ **4.7**, so the reorder point is ≈ **6 units**
+
+Now check that against the actual history, assuming you have 6 units at the start of each month:
+
+-   **Cycle service level:** demand exceeded 6 in only 1 of 12 months (October), so **92%**. That looks close to target.
+-   **Fill rate:** in October 3 of the 9 units were short, so 14 of 17 units were delivered, or **82%**.
+
+**What the example shows**
+
+-   The **normal distribution behind the formula** implies demand of around 1–2 units in a typical month. In reality the seal sees either zero or a whole batch.
+-   The **cycle service level looks good** mostly because 9 of the months had no demand at all.
+-   **Three data points can't tell you much.** You can't know whether 9 units is a rare peak or a normal order. The calculated safety stock is mostly guesswork that looks precise.
+-   **A better approach** is to decide per order: "Do I want to cover the largest likely order (9 units) or not?" A compound distribution (how often orders come × how big they are), or simply covering a chosen order size, makes that choice explicit.
+
+**Comparing Demand Variability and MAE**
+
+Here is the pump seal again (12 months: 0, 0, 6, 0, 0, 0, 2, 0, 0, 9, 0, 0), calculated three ways. Each uses a 95% target and a 1-month lead time, and is checked against the actual history.
+
++----------------------+------------+--------------------------+--------------+---------------+----------------------+-----------+
+| Approach             | Forecast   | Spread measure           | Safety stock | Reorder point | Months with stockout | Fill rate |
++======================+============+==========================+==============+===============+======================+===========+
+| Demand variability   | 1.4 (mean) | σ = 2.84                 | 4.7          | 6.1           | 1 (Oct)              | 82%       |
++----------------------+------------+--------------------------+--------------+---------------+----------------------+-----------+
+| MAE, forecast = mean | 1.4        | MAE = 2.13               | 4.4          | 5.8           | 2 (Mar, Oct)         | 80%       |
+|                      |            |                          |              |               |                      |           |
+|                      |            | σ(forecast error) = 2.66 |              |               |                      |           |
++----------------------+------------+--------------------------+--------------+---------------+----------------------+-----------+
+| MAE, forecast = 0    | 0          | MAE 1.42                 | 2.9          | 2.9           | 2 (Mar, Oct)         | 46%       |
+|                      |            |                          |              |               |                      |           |
+|                      |            | σ(forecast error) = 1.77 |              |               |                      |           |
++----------------------+------------+--------------------------+--------------+---------------+----------------------+-----------+
+
+The reorder point is the stock level at which you place a new order. It has to cover the demand you expect during the lead time, plus the safety stock:
+
+**Reorder point = expected demand during lead time + safety stock**
+
+Expected demand during lead time = forecast per month × lead time in months. With a 1-month lead time in the example, it's simply the monthly forecast.
+
+**The three rows step by step**
+
+**1. Demand variability (forecast = mean)**
+
+-   Expected demand: 17 units ÷ 12 months = 1.42 × 1 month = **1.42**
+
+-   Safety stock: 1.645 × 2.84 × √1 = **4.67**
+
+-   Reorder point: 1.42 + 4.67 = **6.09 ≈ 6.1**
+
+**2. MAE, forecast = mean**
+
+-   Expected demand: **1.42**
+
+-   Standard deviation of forecast error: 1.25 × 2.13 = 2.66
+
+-   Safety stock: 1.645 × 2.66 × √1 = **4.37**
+
+-   Reorder point: 1.42 + 4.37 = **5.79 ≈ 5.8**
+
+**3. MAE, forecast = 0**
+
+-   Expected demand: **0**, because the forecast is zero
+
+-   Standard deviation of forecast error: 1.25 × 1.42 = 1.77
+
+-   Safety stock: 1.645 × 1.77 × √1 = **2.91**
+
+-   Reorder point: 0 + 2.91 = **2.91 ≈ 2.9**
+
+The 1.645 is the z-factor for a 95% cycle service level.
+
+**Two simplifications in the example**
+
+-   **Rounding:** you can't stock fractions of a seal, so in practice you'd round up to 7, 6 and 3 units. Rounding row 1 up to 7 would have avoided the March shortfall too.
+
+-   **Backtest assumption:** for the stockout and fill rate columns, I assumed you start each month with stock equal to the reorder point and compared it with that month's demand. That's a simple approximation, not a full inventory simulation with order quantities and deliveries.
+
+### What this Example Shows
+
+**1. With a flat forecast, the two approaches nearly match.** When the forecast is simply the average, the forecast error is just demand minus its mean, so σ and RMSE are identical (2.84). MAE × 1.25 lands close to that (2.66). The small gap comes from the 1.25 factor, which assumes normal errors. Here it slightly understates the risk, enough to push the reorder point below 6 and add a stockout in March.
+
+**2. MAE rewards the worst forecast.** Forecasting zero every month gives the *lower* MAE (1.42 vs 2.13), because zero is the median of this series. So the "more accurate" forecast produces the smaller buffer and **halves the fill rate to 46%**. RMSE gets this right: it rises to 3.18 for the zero forecast instead of falling.
+
+**3. Neither approach captures the real decision.** All three numbers depend on a statistical spread calculated from three demand events. The real question is simpler: **do you want to cover an order of 9 units, or not?** A reorder point of 9 gives 100% service on this history. A reorder point of 6 accepts a shortfall in a month like October.
+
+**Takeaways for intermittent items**
+
+-   If you use forecast error, use **RMSE**, not MAE × 1.25.
+-   Check that the forecast isn't **biased towards zero**. Croston, SBA or TSB avoid this.
+-   Judge the result by its **fill rate**, not the cycle service level.
+-   For very sparse items, set the reorder point from the **order sizes you want to cover** (or a compound distribution), rather than from σ.
