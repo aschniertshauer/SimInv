@@ -325,3 +325,236 @@ The 1.645 is the z-factor for a 95% cycle service level.
 -   Check that the forecast isn't **biased towards zero**. Croston, SBA or TSB avoid this.
 -   Judge the result by its **fill rate**, not the cycle service level.
 -   For very sparse items, set the reorder point from the **order sizes you want to cover** (or a compound distribution), rather than from σ.
+
+## Negative Binomial Distribution
+
+A negative binomial distribution (NBD) is a clear improvement over the normal-distribution formula for intermittent demand. But be aware: it still has its own weak spots.
+
+### Why NBD fits better
+
+-   **It's discrete.** Demand comes in whole units, and NBD gives a probability for 0, 1, 2, … units.
+
+-   **It's never negative and skewed to the right.** Most of the probability sits at zero, with a long tail towards larger demands. That's exactly the shape of intermittent demand.
+
+-   **It handles variance larger than the mean.** Intermittent demand almost always has a variance well above its mean. Poisson can't model that, because it forces the two to be equal. NBD can.
+
+-   **It reads the reorder point directly from the distribution.** You don't need a z-factor. You take the smallest stock level where the cumulative probability reaches your target, so 95% really means 95% under the model.
+
+-   **It needs no extra data.** NBD is fitted with the same two inputs as the normal formula, the mean and variance of lead-time demand:
+
+    -   p = mean ÷ variance
+
+    -   r = mean² ÷ (variance − mean)
+
+### Applied to the pump seal
+
+With a mean of 1.42 and a variance of 8.08 per month (1-month lead time), the fitted parameters are r ≈ 0.30 and p ≈ 0.18.
+
++------------+-------------------+-----------------------------+--------------------------------+----------------------------+
+| Target     | NBD reorder point | Fill rate the model expects | Months with stockout (history) | Actual fill rate (history) |
++============+===================+=============================+================================+============================+
+| 90%        | 4                 | 69%                         | 2                              | 59%                        |
++------------+-------------------+-----------------------------+--------------------------------+----------------------------+
+| 95%        | 7                 | 86%                         | 1                              | 88%                        |
++------------+-------------------+-----------------------------+--------------------------------+----------------------------+
+| 99%        | 14                | 97%                         | 0                              | 100%                       |
++------------+-------------------+-----------------------------+--------------------------------+----------------------------+
+
+At a 95% target, the normal formula gave a reorder point of about 6 with an 82% fill rate. NBD gives 7, because it accounts for the long right tail. Two further benefits:
+
+-   **NBD also gives you the expected fill rate.** The normal formula can't, so you can see directly that a 95% cycle service level still means only about 86% of units are delivered from stock. We explain how that is done further down.
+
+-   **Raising the target shows the tail cost.** Going from 95% to 99% doubles the reorder point (7 → 14). The normal formula would only take it from 6.1 to about 8.
+
+### Where NBD still falls short
+
+-   **It doesn't know your order sizes.** NBD treats demand as a smooth count. The seal is actually ordered in batches (6, 2, 9). For batch-driven demand, a **compound Poisson** model that treats order frequency and order size separately fits better.
+
+-   **It can misjudge how often demand is zero.** The fitted NBD predicts no demand in 59% of months, but the history shows 75%.
+
+-   **Few data points make the parameters unstable.** Three demand events give a very uncertain variance estimate. NBD makes the shape right, but it can't create information that isn't there.
+
+-   **It needs variance greater than the mean.** If that doesn't hold, the formula breaks down. Use Poisson instead.
+
+-   **The mean still needs a good forecast.** Feed it with Croston, SBA or TSB, not simple exponential smoothing.
+
+-   **ERP support is limited.** Most ERP systems only offer the normal formula, so NBD often has to be calculated outside the system and loaded in as a reorder point.
+
+### Rule of thumb
+
+-   **Slow movers with mostly single-unit demand:** Poisson, or NBD if the variance is higher than the mean.
+
+-   **Intermittent demand with moderately varying sizes:** NBD is a good, simple default.
+
+-   **Lumpy demand with distinct batch sizes:** compound Poisson or bootstrapping.
+
+-   **Very few demand events:** whichever model you use, base the final reorder point on a deliberate decision about which order size you want to cover.
+
+### NBD and Expected Fill Rate
+
+Because NBD gives a probability for every possible demand quantity, you can calculate how many units you'd be short **on average**, not just how often you'd be short. Fill rate follows directly from that.
+
+**The formula**
+
+**Fill rate = 1 − (expected shortage ÷ expected demand)**
+
+Expected shortage at reorder point s:
+
+**E\[shortage\] = Σ (k − s) × P(D = k)**, summed over all k greater than s
+
+For each possible demand k above your stock, you multiply the shortfall (k − s) by its probability, then add everything up. This sum is called the **loss function**.
+
+**Pump seal at reorder point s = 7**
+
+| Demand k  | Shortfall (k − 7) | P(D = k) | Contribution      |
+|-----------|-------------------|----------|-------------------|
+| 8         | 1                 | 0.98%    | 0.010             |
+| 9         | 2                 | 0.75%    | 0.015             |
+| 10        | 3                 | 0.57%    | 0.017             |
+| 11        | 4                 | 0.44%    | 0.018             |
+| 12        | 5                 | 0.34%    | 0.017             |
+| 13        | 6                 | 0.27%    | 0.016             |
+| 14        | 7                 | 0.21%    | 0.015             |
+| 15        | 8                 | 0.16%    | 0.013             |
+| …         | …                 | …        | …                 |
+| **Total** |                   |          | **≈ 0.204 units** |
+
+-   Expected demand per month = **1.42 units**
+
+-   Fill rate = 1 − 0.204 ÷ 1.42 = **85.6%**
+
+**Why it differs from the cycle service level**
+
+The probability of running short at all is only **4.4%** (P(D \> 7)), which gives the 95.6% cycle service level. But the shortfalls in those rare months are large: the long tail keeps adding contributions up to 15 units and beyond. That's why the fill rate is much lower than the cycle service level. The normal formula's z-factor can't show this, because it only answers "how often", not "how much".
+
+**Two practical points**
+
+-   **Use order quantity in the denominator when you have one.** In a real (s, Q) policy, you divide by the order quantity Q per replenishment cycle, not by monthly demand: fill rate = 1 − E\[shortage\] ÷ Q. I used monthly demand because the example assumes you're back at the reorder point every month.
+
+-   **Spreadsheets need a cutoff.** The sum runs to infinity, but the terms get small quickly. In Excel you can stop at a high value (say 50–100 units for the seal) using NEGBINOM.DIST for P(D = k).
+
+Base R already has the negative binomial built in (`dnbinom`, `pnbinom`, `qnbinom`), so you don't need any packages. One trick makes it especially handy: instead of summing the shortfall up to infinity, you can use a finite sum:
+
+**E\[shortage\] = μ − s + Σ (s − k) × P(D = k)**, summed over k = 0 … s
+
+That only needs the probabilities from 0 up to your reorder point.
+
+```{r}
+# Pump seal: monthly demand
+demand <- c(0, 0, 6, 0, 0, 0, 2, 0, 0, 9, 0, 0)
+
+mu     <- mean(demand)   # 1.42
+sigma2 <- var(demand)    # 8.81 (sample variance)
+size   <- mu^2 / (sigma2 - mu)   # NBD shape parameter r (needs sigma2 > mu)
+
+# Cycle service level, expected shortage and fill rate for a reorder point s
+nbd_service <- function(s, mu, size, Q = mu) {
+  k <- 0:s
+  p <- dnbinom(k, size = size, mu = mu)
+  exp_short <- mu - s + sum((s - k) * p)
+  c(s = s, csl = sum(p), exp_shortage = exp_short, fill_rate = 1 - exp_short / Q)
+}
+
+# Reorder point for a 95% cycle service level
+qnbinom(0.95, size = size, mu = mu)
+
+# Table for a range of reorder points
+t(sapply(0:15, nbd_service, mu = mu, size = size))
+
+# Smallest reorder point that reaches a 95% fill rate
+res <- t(sapply(0:50, nbd_service, mu = mu, size = size))
+res[which(res[, "fill_rate"] >= 0.95)[1], ]
+```
+
+Some notes on using it:
+
+-   **`mu =` saves you from calculating p.** R parametrises the NBD either by `prob` or by `mu`, and the `mu` form is the more convenient one here.
+
+-   **Q is the denominator for fill rate.** By default the function divides by mean demand, as in the example. In a real (s, Q) policy, pass your order quantity as `Q =`.
+
+-   **Use lead-time demand.** For a lead time longer than one period, use the mean and variance of lead-time demand: μ × L and σ² × L, assuming the periods are independent.
+
+-   **R's `var()` uses the sample variance** (divided by n − 1), so the results differ slightly from my earlier table, which used the population variance. With `var()`, s = 7 gives a 95.4% cycle service level and an 83.8% fill rate (earlier: 85.6%). With only 12 data points, that difference is well within the uncertainty anyway.
+
+-   **For the forecast itself,** the `tsintermittent` package has Croston, SBA and TSB (`crost()`, `tsb()`). You can feed its mean forecast into `mu`.
+
+### **Using MAE with NBD**
+
+Only partly sensible. The idea behind it is sound, but MAE is the wrong error measure to pair with NBD.
+
+**The idea that makes sense**
+
+NBD needs two inputs: a mean and a variance. Instead of the variance of historical demand, you can use **forecast-based** inputs:
+
+-   **Mean** = your forecast (ideally Croston, SBA or TSB)
+
+-   **Variance** = the spread of your forecast errors
+
+That's the same reasoning as before: buffer against what the forecast gets wrong, not against all of demand's movement. It's also the approach recommended in the intermittent demand literature.
+
+**Why MAE is the wrong partner**
+
+-   **NBD needs a variance, and MAE doesn't give you one.** MAE has to be converted first, usually with σ ≈ 1.25 × MAE. That factor comes from the normal distribution, the very assumption NBD is meant to replace. Combining them is inconsistent.
+
+-   **The conversion understates skewed errors.** With intermittent demand, a few large errors dominate, so the ratio of RMSE to MAE is larger than 1.25. For the pump seal with a mean forecast:
+
+    -   MAE-based: (1.25 × 2.13)² ≈ **7.1**
+
+    -   Actual mean squared error: ≈ **8.1**
+
+    NBD would then put too little weight on the tail.
+
+-   **MAE rewards the zero forecast.** A forecast of zero minimises MAE for mostly-zero series, as we saw. With NBD, a mean of zero breaks the model completely: no demand, no stock.
+
+**What to use instead**
+
+Use the **mean squared error (MSE)** of the forecast directly as the variance. It's already a variance, so no conversion factor is needed. Smoothing it over time works too.
+
+In the R code above , only two lines change:
+
+```         
+errors <- demand - forecast        # forecast errors at the lead-time horizon
+mu     <- mean(forecast)           # or the current Croston/SBA/TSB forecast
+sigma2 <- mean(errors^2)           # MSE instead of var(demand)
+size   <- mu^2 / (sigma2 - mu)
+```
+
+**Points to check**
+
+-   **sigma2 must be larger than mu.** Otherwise NBD isn't defined, and Poisson (`dpois`, `qpois`) is the right choice.
+
+-   **Measure errors at the lead-time horizon,** or scale the mean and variance by L if the errors are independent from period to period.
+
+-   **Check for bias separately.** MSE combines bias and spread. A forecast that is consistently too low should be corrected, not just buffered.
+
+-   **If your ERP only stores MAD/MAE,** the 1.25 conversion works as a rough fallback. For intermittent items, expect it to understate the variance, so a slightly higher factor (around 1.3–1.5) is a pragmatic correction. Check that against your own historical errors.
+
+### NBD for Smooth Demand
+
+As long as demand varies more than its mean (variance \> mean) NBD is a valid option for smooth demand. But for high-volume smooth items, NBD gives about the same answer as the normal formula, so the extra effort buys little.
+
+**How the two compare at 95% (reorder point for the lead-time demand)**
+
+| Lead-time demand              | Normal | NBD | Normal at 99% | NBD at 99% |
+|-------------------------------|--------|-----|---------------|------------|
+| Mean 100, σ 20 (smooth)       | 133    | 135 | 147           | 152        |
+| Mean 100, σ 40 (more erratic) | 166    | 173 | 193           | 215        |
+| Mean 5, σ 3 (low volume)      | 10     | 11  | 12            | 14         |
+
+-   **Smooth, high volume:** the two methods are almost the same. At large volumes, NBD converges towards the normal distribution.
+
+-   **More erratic demand or high targets:** NBD comes out higher, because it has a right-skewed tail. The normal distribution understates that tail, so NBD is the more cautious and often more realistic choice.
+
+-   **Low volumes:** NBD is noticeably better even when demand is fairly regular, because demand comes in whole units and can't be negative.
+
+**When NBD doesn't work**
+
+-   **Variance ≤ mean.** Very stable demand (e.g. mean 100, σ 8) has a variance below its mean. NBD is then undefined. Use Poisson for low volumes, or the normal formula for high volumes.
+
+-   **Trend or seasonality in the data.** As with the normal formula, the variance should come from forecast errors (MSE), not from raw demand. Otherwise the predictable pattern inflates the buffer.
+
+**Practical recommendation**
+
+-   **One method for the whole range:** using NBD everywhere is a valid choice and avoids switching between methods by segment. You just need a rule: NBD if variance \> mean, otherwise Poisson (low volume) or normal (high volume).
+
+-   **ERP standard for fast movers:** if your system can only do the normal formula, keep it for high-volume smooth items. The difference is small. Put your effort into NBD for intermittent and low-volume items, where it makes a real difference
